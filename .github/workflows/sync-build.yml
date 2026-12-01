@@ -138,9 +138,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./scripts/kconfig.pl + configs/an7581.config > .config
+          # PonWrt's documented procedure is to copy the complete board config.
+          # kconfig.pl '+' is a two-file merge operator and must not be called with one file.
+          cp configs/an7581.config .config
 
-          # The AN7581 base config enables many profiles. Build only this Nokia UBI model.
+          # The shared AN7581 config enables many devices; select only the MD UBI profile.
           sed -i -E '/^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_.*=y$/ s/=y$/=n/' .config
 
           cat >> .config <<'EOF'
@@ -148,6 +150,7 @@ jobs:
           CONFIG_PACKAGE_luci-app-passwall=y
           CONFIG_PACKAGE_luci-app-passwall2=y
           CONFIG_LUCI_LANG_zh_Hans=y
+          # CONFIG_PACKAGE_luci-app-openclash is not set
           EOF
 
           make defconfig
