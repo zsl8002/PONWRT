@@ -47,7 +47,7 @@ jobs:
 
       - name: Clone PonWrt source
         run: |
-          git clone --depth 1 --branch master https://github.com/pbs05/ponwrt.git ponwrt-src
+          git clone --branch master https://github.com/pbs05/ponwrt.git ponwrt-src
 
       - name: Sync source into upstream mirror branch
         shell: bash
@@ -69,6 +69,7 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "Sync pbs05/ponwrt master and Nokia XG-040G-MD customization"
           fi
+          # Push a complete history (the source clone is deliberately not shallow).
           git push destination HEAD:ponwrt-upstream --force
 
       - name: Free runner disk space
