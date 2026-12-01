@@ -134,7 +134,7 @@ jobs:
           find bin/targets/airoha/an7581 -maxdepth 1 -type f \
             \( -iname '*nokia*xg-040g-md*' -o -iname '*nokia_xg-040g-md*' \) \
             -exec cp -v {} release/ \;
-          find release -type f \\( -name '*.itb' -o -name '*.bin' -o -name '*.manifest' \\) > release/files.txt
+          find release -type f \( -name '*.itb' -o -name '*.bin' -o -name '*.manifest' \) > release/files.txt
           test -s release/files.txt
           (cd release && find . -maxdepth 1 -type f ! -name sha256sums ! -name files.txt -print0 | xargs -0 sha256sum > sha256sums)
 
