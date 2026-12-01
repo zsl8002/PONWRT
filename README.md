@@ -1,28 +1,27 @@
 # PONWRT — Nokia XG-040G-MD AN7581 UBI 固件
 
-本仓库以 `pbs05/ponwrt` 为基础，为 Nokia XG-040G-MD UBI 设备配置提供定期同步与自动编译工作流。
+本仓库以 `pbs05/ponwrt` 为源码基础，为 Nokia XG-040G-MD UBI 设备提供自动同步和编译流程。
 
 ## 目标设备
 
 - SoC：Airoha AN7581
 - 设备配置：`nokia_xg-040g-md-ubi`
-- 固件格式：PonWrt 编译生成的 UBI sysupgrade / recovery 固件文件
-- 保留原机 PON 板级数据：`bosa` 和 `ri`（仅备份、恢复本机数据）
-- 集成 PassWall、PassWall2 及其简体中文 LuCI 翻译
-- 排除 OpenClash / Clash 相关软件包
+- 产物：该设备对应的 UBI recovery 与 sysupgrade 镜像
+- PON 板级数据：`bosa` 和 `ri`，必须备份并恢复本机原始数据
+- 集成 PassWall、PassWall2，并启用简体中文 LuCI 翻译
+- 不集成 OpenClash
 
 ## 自动化编译
 
-GitHub Actions 工作流：`.github/workflows/sync-build.yml`
+工作流：`.github/workflows/sync-build.yml`
 
 - 每周自动运行，也可在 Actions 页面手动启动。
-- 检查 ImmortalWrt 和 OpenWrt 发布的最新稳定版标签。
-- 将 `pbs05/ponwrt` 的 `master` 分支浅克隆/同步到 `ponwrt-upstream` 分支。
-- 编译 Nokia XG-040G-MD UBI 设备配置，并上传编译产物。
+- 记录 ImmortalWrt 和 OpenWrt 最新稳定版标签，**仅作版本参考，不会将它们的源码合并进 PonWrt**。
+- 从 `pbs05/ponwrt` 的 `master` 分支获取源码快照，记录具体上游 commit。
+- 将源码快照发布到 `ponwrt-upstream` 分支，再按 Nokia XG-040G-MD UBI Profile 编译。
+- 为减少无关构建，只启用 Nokia XG-040G-MD UBI 设备 Profile。
 
-本项目的 AN7581 / PON 设备适配补丁来自 PonWrt。工作流会记录 ImmortalWrt 和 OpenWrt 稳定版标签，作为上游版本检查参考；实际编译仍以 PonWrt 源码为基础，避免直接合并其他上游源码、导致 AN7581 PON 适配被破坏。
-
-切换到新的稳定版本前，必须先验证其与 PonWrt 设备适配补丁的兼容性。未经验证，不应直接合并或替换源码。
+为避免使用高权限令牌，`ponwrt-upstream` 分支保存源码快照而非完整 Git 历史；上游 `.github/workflows` 自动化文件不会复制到本仓库。设备驱动、DTS、镜像定义、PON 相关代码及其他源码文件仍来自上游 PonWrt。
 
 ## 固件与设备安全
 
@@ -34,6 +33,6 @@ GitHub Actions 工作流：`.github/workflows/sync-build.yml`
 - 严禁使用其他光猫的 `bosa` 或 `ri` 数据。
 - 不要利用固件或配置冒用其他用户、设备身份，或绕过运营商授权。
 
-仅使用与 Nokia XG-040G-MD UBI 配置匹配的固件。刷写前请核对固件文件名、校验值、分区布局、Bootloader / 恢复模式兼容性，以及 PON 板级数据的备份与恢复步骤。
+刷写前必须核对固件文件名、SHA256、分区布局、Bootloader / 恢复模式兼容性，以及本机 PON 板级数据的备份与恢复步骤。
 
-成功编译并不代表设备一定能够正常启动、光功率校准正常或通过运营商网络注册。
+成功编译不代表设备一定能够正常启动、校准正常或通过运营商网络注册。首次启动和 PON 注册仍需在具备恢复条件的测试环境中验证。
