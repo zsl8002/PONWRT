@@ -197,7 +197,7 @@ jobs:
 
           (cd release && find . -maxdepth 1 -type f ! -name sha256sums ! -name files.txt -printf '%f\\n' | sort > files.txt)
           (cd release && sha256sum * > sha256sums)
-          sha256sum -c release/sha256sums
+          (cd release && sha256sum -c sha256sums)
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
