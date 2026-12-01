@@ -85,8 +85,9 @@ jobs:
         working-directory: ponwrt-src
         run: |
           set -euo pipefail
-          grep -q '^src-git passwall ' feeds.conf.default || echo 'src-git passwall https://github.com/xiaorouji/openwrt-passwall' >> feeds.conf.default
-          grep -q '^src-git passwall2 ' feeds.conf.default || echo 'src-git passwall2 https://github.com/xiaorouji/openwrt-passwall2' >> feeds.conf.default
+          grep -q '^src-git passwall_packages ' feeds.conf.default || echo 'src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main' >> feeds.conf.default
+          grep -q '^src-git passwall_luci ' feeds.conf.default || echo 'src-git passwall_luci https://github.com/Openwrt-Passwall/openwrt-passwall.git;main' >> feeds.conf.default
+          grep -q '^src-git passwall2 ' feeds.conf.default || echo 'src-git passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git;main' >> feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
@@ -120,10 +121,14 @@ jobs:
 
       - name: Collect Nokia UBI firmware
         working-directory: ponwrt-src
+        env:
+          IMM_TAG: ${{ steps.stable.outputs.immortalwrt_tag }}
+          OW_TAG: ${{ steps.stable.outputs.openwrt_tag }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release
+          printf 'PonWrt source: pbs05/ponwrt master\\nImmortalWrt latest stable: %s\\nOpenWrt latest stable: %s\\n' "$IMM_TAG" "$OW_TAG" > release/upstream-stable-refs.txt
           find bin/targets/airoha/an7581 -maxdepth 1 -type f \
             \( -iname '*nokia*xg-040g-md*' -o -iname '*nokia_xg-040g-md*' \) \
             -exec cp -v {} release/ \;
