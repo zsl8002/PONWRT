@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 360
     steps:
       - name: Checkout customization repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -27,13 +27,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          IMM_TAG="$(curl -fsSL https://api.github.com/repos/immortalwrt/immortalwrt/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
-          OW_TAG="$(curl -fsSL https://api.github.com/repos/openwrt/openwrt/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
+          # Avoid GitHub Releases API rate-limit/403 failures; inspect stable version tags instead.
+          latest_stable_tag() {
+            local repo="$1"
+            git ls-remote --tags --refs "https://github.com/$repo.git" |
+              awk -F/ '{print $NF}' |
+              grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' |
+              sort -V |
+              tail -n 1 || true
+          }
+          IMM_TAG="$(latest_stable_tag immortalwrt/immortalwrt)"
+          OW_TAG="$(latest_stable_tag openwrt/openwrt)"
+          IMM_TAG="${IMM_TAG:-unavailable}"
+          OW_TAG="${OW_TAG:-unavailable}"
           echo "immortalwrt_tag=$IMM_TAG" >> "$GITHUB_OUTPUT"
           echo "openwrt_tag=$OW_TAG" >> "$GITHUB_OUTPUT"
-          echo "Latest ImmortalWrt stable release: $IMM_TAG"
-          echo "Latest OpenWrt stable release: $OW_TAG"
-
+          echo "Latest tagged ImmortalWrt stable: $IMM_TAG"
+          echo "Latest tagged OpenWrt stable: $OW_TAG"
       - name: Clone PonWrt source
         run: |
           git clone --depth 1 --branch master https://github.com/pbs05/ponwrt.git ponwrt-src
