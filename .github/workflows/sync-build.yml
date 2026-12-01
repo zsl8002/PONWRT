@@ -34,7 +34,7 @@ jobs:
             local repo="$1"
             git ls-remote --tags --refs "https://github.com/$repo.git" |
               awk -F/ '{print $NF}' |
-              grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' |
+              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' |
               sort -V |
               tail -n 1 || true
           }
@@ -75,7 +75,7 @@ jobs:
           rm -rf .github/workflows
           mkdir -p .github
           cp /tmp/custom-readme.md README_NOKIA_XG040GMD.md
-          printf 'Repository: https://github.com/pbs05/ponwrt\\nBranch: master\\nCommit: %s\\n' "$SOURCE_SHA" > PONWRT_UPSTREAM_COMMIT.txt
+          printf 'Repository: https://github.com/pbs05/ponwrt\nBranch: master\nCommit: %s\n' "$SOURCE_SHA" > PONWRT_UPSTREAM_COMMIT.txt
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -95,15 +95,15 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \\
-            asciidoc autoconf automake autopoint binutils bison build-essential \\
-            bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \\
-            gettext git g++-multilib gcc-multilib gperf help2man intltool \\
-            libelf-dev libglib2.0-dev libgmp-dev libgnutls28-dev libltdl-dev \\
-            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev \\
-            libssl-dev libtool libyaml-dev lld llvm ninja-build patch pkgconf \\
-            python3 python3-docutils python3-pip python3-ply python3-pyelftools \\
-            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \\
+          sudo apt-get install -y --no-install-recommends \
+            asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \
+            gettext git g++-multilib gcc-multilib gperf help2man intltool \
+            libelf-dev libglib2.0-dev libgmp-dev libgnutls28-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev \
+            libssl-dev libtool libyaml-dev lld llvm ninja-build patch pkgconf \
+            python3 python3-docutils python3-pip python3-ply python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
             uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
 
       - name: Configure package feeds
@@ -141,8 +141,6 @@ jobs:
           CONFIG_PACKAGE_luci-app-passwall=y
           CONFIG_PACKAGE_luci-app-passwall2=y
           CONFIG_LUCI_LANG_zh_Hans=y
-          CONFIG_PACKAGE_luci-app-openclash=n
-          CONFIG_PACKAGE_luci-i18n-openclash-zh-cn=n
           EOF
 
           make defconfig
@@ -181,11 +179,11 @@ jobs:
           test -d "$TARGET_DIR"
           mkdir -p release
 
-          printf 'PonWrt source: pbs05/ponwrt master\\nPonWrt commit: %s\\nImmortalWrt stable tag (reference only): %s\\nOpenWrt stable tag (reference only): %s\\n' "$SOURCE_SHA" "$IMM_TAG" "$OW_TAG" > release/build-source-info.txt
+          printf 'PonWrt source: pbs05/ponwrt master\nPonWrt commit: %s\nImmortalWrt stable tag (reference only): %s\nOpenWrt stable tag (reference only): %s\n' "$SOURCE_SHA" "$IMM_TAG" "$OW_TAG" > release/build-source-info.txt
 
-          find "$TARGET_DIR" -maxdepth 1 -type f \\
-            -iname '*nokia*xg-040g-md*' \\
-            -exec cp -v {} release/ \\;
+          find "$TARGET_DIR" -maxdepth 1 -type f \
+            -iname '*nokia*xg-040g-md*' \
+            -exec cp -v {} release/ \;
 
           # Include target-level build metadata for reproducibility.
           for file in "$TARGET_DIR"/*.manifest "$TARGET_DIR"/profiles.json "$TARGET_DIR"/version.buildinfo "$TARGET_DIR"/feeds.buildinfo; do
@@ -195,7 +193,7 @@ jobs:
           test -n "$(find release -maxdepth 1 -type f -name '*recovery.itb' -print -quit)"
           test -n "$(find release -maxdepth 1 -type f -name '*sysupgrade.itb' -print -quit)"
 
-          (cd release && find . -maxdepth 1 -type f ! -name sha256sums ! -name files.txt -printf '%f\\n' | sort > files.txt)
+          (cd release && find . -maxdepth 1 -type f ! -name sha256sums ! -name files.txt -printf '%f\n' | sort > files.txt)
           (cd release && sha256sum * > sha256sums)
           (cd release && sha256sum -c sha256sums)
 
