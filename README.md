@@ -1,29 +1,39 @@
-# PONWRT — Nokia XG-040G-MD AN7581 UBI
+# PONWRT — Nokia XG-040G-MD AN7581 UBI 固件
 
-This repository provides a scheduled PonWrt source mirror and build workflow for the Nokia XG-040G-MD UBI profile.
+本仓库以 `pbs05/ponwrt` 为基础，为 Nokia XG-040G-MD UBI 设备配置提供定期同步与自动编译工作流。
 
-## Target
+## 目标设备
 
-- SoC: Airoha AN7581
-- Device profile: `nokia_xg-040g-md-ubi`
-- Firmware format: UBI sysupgrade/recovery artifacts as emitted by PonWrt
-- Preserve stock PON board data: `bosa` and `ri` (back up and restore from your own device only)
-- Include PassWall and PassWall2 with Simplified Chinese LuCI translations
-- Exclude OpenClash / Clash packages
+- SoC：Airoha AN7581
+- 设备配置：`nokia_xg-040g-md-ubi`
+- 固件格式：PonWrt 编译生成的 UBI sysupgrade / recovery 固件文件
+- 保留原机 PON 板级数据：`bosa` 和 `ri`（仅备份、恢复本机数据）
+- 集成 PassWall、PassWall2 及其简体中文 LuCI 翻译
+- 排除 OpenClash / Clash 相关软件包
 
-## Automation
+## 自动化编译
 
-GitHub Actions workflow `.github/workflows/sync-build.yml`:
+GitHub Actions 工作流：`.github/workflows/sync-build.yml`
 
-- Runs weekly and can be started manually from Actions.
-- Checks the latest stable release tags published by ImmortalWrt and OpenWrt.
-- Shallow-syncs `pbs05/ponwrt` master to branch `ponwrt-upstream`.
-- Builds the Nokia XG-040G-MD UBI profile and uploads the artifacts.
+- 每周自动运行，也可在 Actions 页面手动启动。
+- 检查 ImmortalWrt 和 OpenWrt 发布的最新稳定版标签。
+- 将 `pbs05/ponwrt` 的 `master` 分支浅克隆/同步到 `ponwrt-upstream` 分支。
+- 编译 Nokia XG-040G-MD UBI 设备配置，并上传编译产物。
 
-The device-specific AN7581/PON patches are taken from PonWrt. Stable release tags are recorded as upstream reference checks; the build intentionally uses the PonWrt source branch so its AN7581 PON integration is not discarded by an unsafe blind merge of unrelated upstream trees. Updating to a new stable series must be validated against the PonWrt device patches before switching the build base.
+本项目的 AN7581 / PON 设备适配补丁来自 PonWrt。工作流会记录 ImmortalWrt 和 OpenWrt 稳定版标签，作为上游版本检查参考；实际编译仍以 PonWrt 源码为基础，避免直接合并其他上游源码、导致 AN7581 PON 适配被破坏。
 
-## Firmware safety
+切换到新的稳定版本前，必须先验证其与 PonWrt 设备适配补丁的兼容性。未经验证，不应直接合并或替换源码。
 
-**Do not flash until you have a verified full stock backup and a tested Stock2UBI migration/recovery path.** The `bosa` and `ri` data are device-specific calibration/identity data. Never copy these partitions from another ONT, and do not use firmware or settings to impersonate another subscriber/device or bypass operator authorization.
+## 固件与设备安全
 
-Use only the firmware artifact that matches the Nokia XG-040G-MD UBI profile. Confirm the image name, checksum, partition layout, bootloader/recovery compatibility, and PON board data restoration procedure before flashing. Building a firmware image does not guarantee successful boot, optical calibration, or operator registration.
+**在确认已完成原厂全量备份，并且 Stock2UBI 迁移及恢复路径可用之前，请勿刷写固件。**
+
+`bosa` 和 `ri` 是设备专属的校准 / 身份数据：
+
+- 必须从你自己的设备备份并按正确流程恢复。
+- 严禁使用其他光猫的 `bosa` 或 `ri` 数据。
+- 不要利用固件或配置冒用其他用户、设备身份，或绕过运营商授权。
+
+仅使用与 Nokia XG-040G-MD UBI 配置匹配的固件。刷写前请核对固件文件名、校验值、分区布局、Bootloader / 恢复模式兼容性，以及 PON 板级数据的备份与恢复步骤。
+
+成功编译并不代表设备一定能够正常启动、光功率校准正常或通过运营商网络注册。
