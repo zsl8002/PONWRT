@@ -5,9 +5,11 @@ on:
   schedule:
     - cron: "17 3 * * 1"
 
+# GITHUB_TOKEN can write repository contents, but cannot grant itself the
+# separate "workflows" permission. The sync job publishes a source snapshot
+# without upstream .github/workflows files, so no PAT is needed.
 permissions:
   contents: write
-  workflows: write
 
 concurrency:
   group: ponwrt-nokia-sync
@@ -28,12 +30,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Avoid GitHub Releases API rate-limit/403 failures; inspect stable version tags instead.
           latest_stable_tag() {
             local repo="$1"
             git ls-remote --tags --refs "https://github.com/$repo.git" |
               awk -F/ '{print $NF}' |
-              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' |
+              grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$' |
               sort -V |
               tail -n 1 || true
           }
@@ -47,31 +48,41 @@ jobs:
           echo "Latest tagged OpenWrt stable: $OW_TAG"
 
       - name: Clone PonWrt source
+        id: source
+        shell: bash
         run: |
-          git clone --branch master https://github.com/pbs05/ponwrt.git ponwrt-src
+          set -euo pipefail
+          git clone --depth 1 --branch master https://github.com/pbs05/ponwrt.git ponwrt-src
+          SOURCE_SHA="$(git -C ponwrt-src rev-parse HEAD)"
+          echo "commit=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          echo "Building pbs05/ponwrt master at $SOURCE_SHA"
 
-      - name: Sync source into upstream mirror branch
+      - name: Publish PonWrt source snapshot
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          cp .github/workflows/sync-build.yml /tmp/sync-build.yml
           cp README.md /tmp/custom-readme.md
           cd ponwrt-src
-          git remote add destination "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git checkout -B ponwrt-upstream
-          mkdir -p .github/workflows
-          cp /tmp/sync-build.yml .github/workflows/sync-build.yml
+          SOURCE_SHA="$(git rev-parse HEAD)"
+
+          # Publish a clean snapshot rather than pushing upstream history.
+          # Upstream GitHub Actions files are deliberately excluded: GITHUB_TOKEN
+          # cannot grant the separate workflows permission, and foreign workflows
+          # should not be copied into this build repository.
+          git checkout --orphan ponwrt-upstream
+          rm -rf .github/workflows
+          mkdir -p .github
           cp /tmp/custom-readme.md README_NOKIA_XG040GMD.md
+          printf 'Repository: https://github.com/pbs05/ponwrt\\nBranch: master\\nCommit: %s\\n' "$SOURCE_SHA" > PONWRT_UPSTREAM_COMMIT.txt
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          if ! git diff --cached --quiet; then
-            git commit -m "Sync pbs05/ponwrt master and Nokia XG-040G-MD customization"
-          fi
-          # Push a complete history (the source clone is deliberately not shallow).
-          git push destination HEAD:ponwrt-upstream --force
+          git commit -m "Snapshot pbs05/ponwrt master at $SOURCE_SHA"
+          git remote add destination "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push destination HEAD:refs/heads/ponwrt-upstream --force
 
       - name: Free runner disk space
         run: |
@@ -82,27 +93,38 @@ jobs:
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            asciidoc autoconf automake autopoint binutils bison build-essential \
-            bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \
-            gettext git g++-multilib gcc-multilib gperf help2man intltool \
-            libelf-dev libglib2.0-dev libgmp-dev libltdl-dev libmpc-dev \
-            libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
-            libtool libyaml-dev lld llvm ninja-build patch pkgconf python3 \
-            python3-docutils python3-pip python3-ply python3-pyelftools \
-            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
+          sudo apt-get install -y --no-install-recommends \\
+            asciidoc autoconf automake autopoint binutils bison build-essential \\
+            bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \\
+            gettext git g++-multilib gcc-multilib gperf help2man intltool \\
+            libelf-dev libglib2.0-dev libgmp-dev libgnutls28-dev libltdl-dev \\
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev \\
+            libssl-dev libtool libyaml-dev lld llvm ninja-build patch pkgconf \\
+            python3 python3-docutils python3-pip python3-ply python3-pyelftools \\
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \\
             uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
 
       - name: Configure package feeds
         working-directory: ponwrt-src
+        shell: bash
         run: |
           set -euo pipefail
           grep -q '^src-git passwall_packages ' feeds.conf.default || echo 'src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main' >> feeds.conf.default
           grep -q '^src-git passwall_luci ' feeds.conf.default || echo 'src-git passwall_luci https://github.com/Openwrt-Passwall/openwrt-passwall.git;main' >> feeds.conf.default
           grep -q '^src-git passwall2 ' feeds.conf.default || echo 'src-git passwall2 https://github.com/Openwrt-Passwall/openwrt-passwall2.git;main' >> feeds.conf.default
           ./scripts/feeds update -a
+
+          # Follow the PassWall project guidance: remove the older LuCI copy
+          # shipped by the default LuCI feed before installing the PassWall feed.
+          rm -rf feeds/luci/applications/luci-app-passwall
           ./scripts/feeds install -a
+
+          test -f package/feeds/passwall_luci/luci-app-passwall/Makefile
+          test -f package/feeds/passwall2/luci-app-passwall2/Makefile
+          test -f package/feeds/passwall_luci/luci-app-passwall/po/zh-cn/passwall.po
+          test -f package/feeds/passwall2/luci-app-passwall2/po/zh-cn/passwall2.po
 
       - name: Configure Nokia XG-040G-MD UBI profile
         working-directory: ponwrt-src
@@ -110,21 +132,33 @@ jobs:
         run: |
           set -euo pipefail
           ./scripts/kconfig.pl + configs/an7581.config > .config
+
+          # The AN7581 base config enables many profiles. Build only this Nokia UBI model.
+          sed -i -E '/^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_.*=y$/ s/=y$/=n/' .config
+
           cat >> .config <<'EOF'
-          CONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y
+          CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y
           CONFIG_PACKAGE_luci-app-passwall=y
-          CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y
           CONFIG_PACKAGE_luci-app-passwall2=y
-          CONFIG_PACKAGE_luci-i18n-passwall2-zh-cn=y
+          CONFIG_LUCI_LANG_zh_Hans=y
           CONFIG_PACKAGE_luci-app-openclash=n
           CONFIG_PACKAGE_luci-i18n-openclash-zh-cn=n
           EOF
+
           make defconfig
-          grep -q '^CONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y' .config
-          grep -q '^CONFIG_PACKAGE_luci-app-passwall=y' .config
-          grep -q '^CONFIG_PACKAGE_luci-app-passwall2=y' .config
-          grep -q '^CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y' .config
-          grep -q '^CONFIG_PACKAGE_luci-i18n-passwall2-zh-cn=y' .config
+
+          grep -q '^CONFIG_TARGET_airoha_an7581=y$' .config
+          grep -q '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-passwall=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-passwall2=y$' .config
+          grep -q '^CONFIG_LUCI_LANG_zh_Hans=y$' .config
+
+          ENABLED_PROFILES="$(grep -E '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_.*=y$' .config | wc -l)"
+          test "$ENABLED_PROFILES" -eq 1
+          if grep -q '^CONFIG_PACKAGE_luci-app-openclash=y$' .config; then
+            echo "OpenClash must not be included in this image" >&2
+            exit 1
+          fi
 
       - name: Download sources
         working-directory: ponwrt-src
@@ -139,17 +173,31 @@ jobs:
         env:
           IMM_TAG: ${{ steps.stable.outputs.immortalwrt_tag }}
           OW_TAG: ${{ steps.stable.outputs.openwrt_tag }}
+          SOURCE_SHA: ${{ steps.source.outputs.commit }}
         shell: bash
         run: |
           set -euo pipefail
+          TARGET_DIR="bin/targets/airoha/an7581"
+          test -d "$TARGET_DIR"
           mkdir -p release
-          printf 'PonWrt source: pbs05/ponwrt master\nImmortalWrt latest stable: %s\nOpenWrt latest stable: %s\n' "$IMM_TAG" "$OW_TAG" > release/upstream-stable-refs.txt
-          find bin/targets/airoha/an7581 -maxdepth 1 -type f \
-            \( -iname '*nokia*xg-040g-md*' -o -iname '*nokia_xg-040g-md*' \) \
-            -exec cp -v {} release/ \;
-          find release -type f \( -name '*.itb' -o -name '*.bin' -o -name '*.manifest' \) > release/files.txt
-          test -s release/files.txt
-          (cd release && find . -maxdepth 1 -type f ! -name sha256sums ! -name files.txt -print0 | xargs -0 sha256sum > sha256sums)
+
+          printf 'PonWrt source: pbs05/ponwrt master\\nPonWrt commit: %s\\nImmortalWrt stable tag (reference only): %s\\nOpenWrt stable tag (reference only): %s\\n' "$SOURCE_SHA" "$IMM_TAG" "$OW_TAG" > release/build-source-info.txt
+
+          find "$TARGET_DIR" -maxdepth 1 -type f \\
+            -iname '*nokia*xg-040g-md*' \\
+            -exec cp -v {} release/ \\;
+
+          # Include target-level build metadata for reproducibility.
+          for file in "$TARGET_DIR"/*.manifest "$TARGET_DIR"/profiles.json "$TARGET_DIR"/version.buildinfo "$TARGET_DIR"/feeds.buildinfo; do
+            [ -f "$file" ] && cp -v "$file" release/
+          done
+
+          test -n "$(find release -maxdepth 1 -type f -name '*recovery.itb' -print -quit)"
+          test -n "$(find release -maxdepth 1 -type f -name '*sysupgrade.itb' -print -quit)"
+
+          (cd release && find . -maxdepth 1 -type f ! -name sha256sums ! -name files.txt -printf '%f\\n' | sort > files.txt)
+          (cd release && sha256sum * > sha256sums)
+          sha256sum -c release/sha256sums
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
