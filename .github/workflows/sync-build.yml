@@ -1,0 +1,140 @@
+name: Sync PonWrt and build Nokia XG-040G-MD UBI
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ponwrt-nokia-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-and-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout customization repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check upstream stable release references
+        id: stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMM_TAG="$(curl -fsSL https://api.github.com/repos/immortalwrt/immortalwrt/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
+          OW_TAG="$(curl -fsSL https://api.github.com/repos/openwrt/openwrt/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
+          echo "immortalwrt_tag=$IMM_TAG" >> "$GITHUB_OUTPUT"
+          echo "openwrt_tag=$OW_TAG" >> "$GITHUB_OUTPUT"
+          echo "Latest ImmortalWrt stable release: $IMM_TAG"
+          echo "Latest OpenWrt stable release: $OW_TAG"
+
+      - name: Clone PonWrt source
+        run: |
+          git clone --depth 1 --branch master https://github.com/pbs05/ponwrt.git ponwrt-src
+
+      - name: Sync source into upstream mirror branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp .github/workflows/sync-build.yml /tmp/sync-build.yml
+          cp README.md /tmp/custom-readme.md
+          cd ponwrt-src
+          git remote add destination "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git checkout -B ponwrt-upstream
+          mkdir -p .github/workflows
+          cp /tmp/sync-build.yml .github/workflows/sync-build.yml
+          cp /tmp/custom-readme.md README_NOKIA_XG040GMD.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Sync pbs05/ponwrt master and Nokia XG-040G-MD customization"
+          fi
+          git push destination HEAD:ponwrt-upstream --force
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo apt-get clean
+
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \
+            gettext git g++-multilib gcc-multilib gperf help2man intltool \
+            libelf-dev libglib2.0-dev libgmp-dev libltdl-dev libmpc-dev \
+            libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev lld llvm ninja-build patch pkgconf python3 \
+            python3-docutils python3-pip python3-ply python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
+            uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
+
+      - name: Configure package feeds
+        working-directory: ponwrt-src
+        run: |
+          set -euo pipefail
+          grep -q '^src-git passwall ' feeds.conf.default || echo 'src-git passwall https://github.com/xiaorouji/openwrt-passwall' >> feeds.conf.default
+          grep -q '^src-git passwall2 ' feeds.conf.default || echo 'src-git passwall2 https://github.com/xiaorouji/openwrt-passwall2' >> feeds.conf.default
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure Nokia XG-040G-MD UBI profile
+        working-directory: ponwrt-src
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./scripts/kconfig.pl + configs/an7581.config > .config
+          cat >> .config <<'EOF'
+          CONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y
+          CONFIG_PACKAGE_luci-app-passwall=y
+          CONFIG_PACKAGE_luci-i18n-passwall-zh-cn=y
+          CONFIG_PACKAGE_luci-app-passwall2=y
+          CONFIG_PACKAGE_luci-i18n-passwall2-zh-cn=y
+          CONFIG_PACKAGE_luci-app-openclash=n
+          CONFIG_PACKAGE_luci-i18n-openclash-zh-cn=n
+          EOF
+          make defconfig
+          grep -q '^CONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-passwall=y' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-passwall2=y' .config
+
+      - name: Download sources
+        working-directory: ponwrt-src
+        run: make download -j8
+
+      - name: Build firmware
+        working-directory: ponwrt-src
+        run: make -j2 V=s
+
+      - name: Collect Nokia UBI firmware
+        working-directory: ponwrt-src
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          find bin/targets/airoha/an7581 -maxdepth 1 -type f \
+            \( -iname '*nokia*xg-040g-md*' -o -iname '*nokia_xg-040g-md*' \) \
+            -exec cp -v {} release/ \;
+          find release -type f -name '*.itb' -o -name '*.bin' -o -name '*.manifest' > release/files.txt
+          test -s release/files.txt
+          (cd release && sha256sum * > sha256sums)
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nokia-XG-040G-MD-AN7581-UBI
+          path: ponwrt-src/release/*
+          if-no-files-found: error
+          retention-days: 30
