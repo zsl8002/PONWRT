@@ -150,7 +150,27 @@ jobs:
           CONFIG_PACKAGE_luci-app-passwall=y
           CONFIG_PACKAGE_luci-app-passwall2=y
           CONFIG_LUCI_LANG_zh_Hans=y
+
+          # IPTV multicast, multi-WAN, UDPxy, and UPnP IGD/PCP.
+          CONFIG_PACKAGE_luci-app-iptv=y
+          CONFIG_PACKAGE_luci-i18n-iptv-zh-cn=y
+          CONFIG_PACKAGE_igmpproxy=y
+          CONFIG_PACKAGE_omcproxy=y
+          CONFIG_PACKAGE_luci-app-mwan3=y
+          CONFIG_PACKAGE_mwan3=y
+          CONFIG_PACKAGE_luci-i18n-mwan3-zh-cn=y
+          CONFIG_PACKAGE_udpxy=y
+          CONFIG_PACKAGE_luci-app-udpxy=y
+          CONFIG_PACKAGE_luci-i18n-udpxy-zh-cn=y
+          CONFIG_PACKAGE_miniupnpd-nftables=y
+          CONFIG_PACKAGE_luci-app-upnp=y
+          CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
+
+          # Keep Clash-family software excluded.
           # CONFIG_PACKAGE_luci-app-openclash is not set
+          # CONFIG_PACKAGE_luci-app-clash is not set
+          # CONFIG_PACKAGE_clash is not set
+          # CONFIG_PACKAGE_mihomo is not set
           EOF
 
           make defconfig
@@ -158,13 +178,43 @@ jobs:
           grep -q '^CONFIG_TARGET_airoha_an7581=y$' .config
           grep -q '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y$' .config
           grep -q '^CONFIG_PACKAGE_luci-app-passwall=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci-app-passwall2=y"$(grep -E '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_.*=y$' .config | wc -l)"
-          test "$ENABLED_PROFILES" -eq 1
-          if grep -q '^CONFIG_PACKAGE_luci-app-openclash=y$' .config; then
-            echo "OpenClash must not be included in this image" >&2
-            exit 1
-          fi
+          grep -q '^CONFIG_PACKAGE_luci-app-passwall2=y$' .config
+          grep -q '^CONFIG_LUCI_LANG_zh_Hans=y$' .config
 
+          # Required optical modem / PPPoE dial-up stack.
+          for package in \
+            luci-app-pon luci-proto-ppp \
+            kmod-airoha-pon-frontend kmod-airoha-xpon \
+            airoha-ponctl airoha-pond \
+            ppp ppp-mod-pppoe kmod-ppp kmod-pppoe kmod-pppox; do
+            grep -q "^CONFIG_PACKAGE_${package}=y$" .config || {
+              echo "Required PON/PPPoE package missing: ${package}" >&2
+              exit 1
+            }
+          done
+
+          # IPTV/multicast, multi-WAN, UDPxy, UPnP IGD/PCP and Chinese LuCI.
+          for package in \
+            luci-app-iptv luci-i18n-iptv-zh-cn igmpproxy omcproxy \
+            luci-app-mwan3 mwan3 luci-i18n-mwan3-zh-cn \
+            udpxy luci-app-udpxy luci-i18n-udpxy-zh-cn \
+            miniupnpd-nftables luci-app-upnp luci-i18n-upnp-zh-cn; do
+            grep -q "^CONFIG_PACKAGE_${package}=y$" .config || {
+              echo "Required IPTV/network package missing after defconfig: ${package}" >&2
+              exit 1
+            }
+          done
+
+          ENABLED_PROFILES="$(grep -E '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_.*=y$' .config | wc -l)"
+          test "$ENABLED_PROFILES" -eq 1
+
+          # No Clash-family package may enter the firmware.
+          for package in luci-app-openclash luci-app-clash clash mihomo; do
+            if grep -q "^CONFIG_PACKAGE_${package}=y$" .config; then
+              echo "Clash-family package must not be included: ${package}" >&2
+              exit 1
+            fi
+          done
       - name: Download sources
         working-directory: ponwrt-src
         run: make download -j8
