@@ -158,8 +158,267 @@ jobs:
           grep -q '^CONFIG_TARGET_airoha_an7581=y$' .config
           grep -q '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y$' .config
           grep -q '^CONFIG_PACKAGE_luci-app-passwall=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci-app-passwall2=y$' .config
-          grep -q '^CONFIG_LUCI_LANG_zh_Hans=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-passwall2=y"$(grep -E '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_.*=y$' .config | wc -l)"
+          test "$ENABLED_PROFILES" -eq 1
+          if grep -q '^CONFIG_PACKAGE_luci-app-openclash=y$' .config; then
+            echo "OpenClash must not be included in this image" >&2
+            exit 1
+          fi
+
+      - name: Download sources
+        working-directory: ponwrt-src
+        run: make download -j8
+
+      - name: Build firmware
+        working-directory: ponwrt-src
+        run: make -j2 V=s
+
+      - name: Collect Nokia UBI firmware
+        working-directory: ponwrt-src
+        env:
+          IMM_TAG: ${{ steps.stable.outputs.immortalwrt_tag }}
+          OW_TAG: ${{ steps.stable.outputs.openwrt_tag }}
+          SOURCE_SHA: ${{ steps.source.outputs.commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET_DIR="bin/targets/airoha/an7581"
+          test -d "$TARGET_DIR"
+          mkdir -p release
+
+          BUILD_DATE="$(date -u +'%Y-%m-%d %H:%M:%S UTC')"
+          {
+            printf 'Device: Nokia XG-040G-MD\n'
+            printf 'Profile: nokia_xg-040g-md-ubi\n'
+            printf 'Target: airoha/an7581\n'
+            printf 'Upstream: https://github.com/pbs05/ponwrt\n'
+            printf 'Upstream branch: master\n'
+            printf 'Upstream commit: %s\n' "$SOURCE_SHA"
+            printf 'ImmortalWrt stable tag (reference only): %s\n' "$IMM_TAG"
+            printf 'OpenWrt stable tag (reference only): %s\n' "$OW_TAG"
+            printf 'Build date: %s\n' "$BUILD_DATE"
+            printf 'GitHub Actions run number: %s\n' "$GITHUB_RUN_NUMBER"
+            printf 'GitHub Actions run ID: %s\n' "$GITHUB_RUN_ID"
+          } > release/firmware-version.txt
+
+          printf 'PonWrt source: pbs05/ponwrt master\nPonWrt commit: %s\nImmortalWrt stable tag (reference only): %s\nOpenWrt stable tag (reference only): %s\n' "$SOURCE_SHA" "$IMM_TAG" "$OW_TAG" > release/build-source-info.txt
+
+          find "$TARGET_DIR" -maxdepth 1 -type f \
+            -iname '*nokia*xg-040g-md*' \
+            -exec cp -v {} release/ \;
+
+          # Include target-level build metadata for reproducibility.
+          for file in "$TARGET_DIR"/*.manifest "$TARGET_DIR"/profiles.json "$TARGET_DIR"/version.buildinfo "$TARGET_DIR"/feeds.buildinfo; do
+            [ -f "$file" ] && cp -v "$file" release/
+          done
+
+          # Require both non-empty firmware image types before publication.
+          RECOVERY="$(find release -maxdepth 1 -type f -name '*recovery.itb' -size +0c -print -quit)"
+          SYSUPGRADE="$(find release -maxdepth 1 -type f -name '*sysupgrade.itb' -size +0c -print -quit)"
+          test -n "$RECOVERY"
+          test -n "$SYSUPGRADE"
+          echo "Recovery image: $RECOVERY"
+          echo "Sysupgrade image: $SYSUPGRADE"
+
+          # Generate inventory and SHA-256 checksums for every payload file.
+          (cd release && find . -maxdepth 1 -type f ! -name SHA256SUMS ! -name files.txt -printf '%f\n' | sort > files.txt)
+          (cd release && sha256sum $(cat files.txt) > SHA256SUMS)
+          (cd release && sha256sum -c SHA256SUMS)
+
+          test -s release/firmware-version.txt
+          test -s release/files.txt
+          test -s release/SHA256SUMS
+          grep -q 'recovery.itb' release/files.txt
+          grep -q 'sysupgrade.itb' release/files.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: Nokia-XG-040G-MD-AN7581-UBI
+          path: ponwrt-src/release/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create GitHub Release and publish firmware
+        uses: softprops/action-gh-release@v3
+        with:
+          # A unique tag for every run and rerun prevents release tag collisions.
+          tag_name: nokia-xg-040g-md-ubi-${{ github.run_number }}-${{ github.run_attempt }}
+          name: Nokia XG-040G-MD UBI Firmware - Build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          files: ponwrt-src/release/*
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+          generate_release_notes: false
+          body: |
+            ## Nokia XG-040G-MD UBI Firmware
+
+            Automated build from `pbs05/ponwrt` master.
+
+            - Device profile: `nokia_xg-040g-md-ubi`
+            - Upstream commit: `${{ steps.source.outputs.commit }}`
+            - ImmortalWrt stable reference: `${{ steps.stable.outputs.immortalwrt_tag }}`
+            - OpenWrt stable reference: `${{ steps.stable.outputs.openwrt_tag }}`
+            - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            ### Release assets
+            - Recovery firmware (`*recovery.itb`)
+            - Sysupgrade firmware (`*sysupgrade.itb`)
+            - `firmware-version.txt` and build metadata
+            - `SHA256SUMS` for integrity verification
+            - `files.txt` asset inventory
+
+            Verify downloaded files with:
+
+            `sha256sum -c SHA256SUMS`
+
+ .config
+          grep -q '^CONFIG_LUCI_LANG_zh_Hans=y"$(grep -E '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_.*=y$' .config | wc -l)"
+          test "$ENABLED_PROFILES" -eq 1
+          if grep -q '^CONFIG_PACKAGE_luci-app-openclash=y$' .config; then
+            echo "OpenClash must not be included in this image" >&2
+            exit 1
+          fi
+
+      - name: Download sources
+        working-directory: ponwrt-src
+        run: make download -j8
+
+      - name: Build firmware
+        working-directory: ponwrt-src
+        run: make -j2 V=s
+
+      - name: Collect Nokia UBI firmware
+        working-directory: ponwrt-src
+        env:
+          IMM_TAG: ${{ steps.stable.outputs.immortalwrt_tag }}
+          OW_TAG: ${{ steps.stable.outputs.openwrt_tag }}
+          SOURCE_SHA: ${{ steps.source.outputs.commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET_DIR="bin/targets/airoha/an7581"
+          test -d "$TARGET_DIR"
+          mkdir -p release
+
+          BUILD_DATE="$(date -u +'%Y-%m-%d %H:%M:%S UTC')"
+          {
+            printf 'Device: Nokia XG-040G-MD\n'
+            printf 'Profile: nokia_xg-040g-md-ubi\n'
+            printf 'Target: airoha/an7581\n'
+            printf 'Upstream: https://github.com/pbs05/ponwrt\n'
+            printf 'Upstream branch: master\n'
+            printf 'Upstream commit: %s\n' "$SOURCE_SHA"
+            printf 'ImmortalWrt stable tag (reference only): %s\n' "$IMM_TAG"
+            printf 'OpenWrt stable tag (reference only): %s\n' "$OW_TAG"
+            printf 'Build date: %s\n' "$BUILD_DATE"
+            printf 'GitHub Actions run number: %s\n' "$GITHUB_RUN_NUMBER"
+            printf 'GitHub Actions run ID: %s\n' "$GITHUB_RUN_ID"
+          } > release/firmware-version.txt
+
+          printf 'PonWrt source: pbs05/ponwrt master\nPonWrt commit: %s\nImmortalWrt stable tag (reference only): %s\nOpenWrt stable tag (reference only): %s\n' "$SOURCE_SHA" "$IMM_TAG" "$OW_TAG" > release/build-source-info.txt
+
+          find "$TARGET_DIR" -maxdepth 1 -type f \
+            -iname '*nokia*xg-040g-md*' \
+            -exec cp -v {} release/ \;
+
+          # Include target-level build metadata for reproducibility.
+          for file in "$TARGET_DIR"/*.manifest "$TARGET_DIR"/profiles.json "$TARGET_DIR"/version.buildinfo "$TARGET_DIR"/feeds.buildinfo; do
+            [ -f "$file" ] && cp -v "$file" release/
+          done
+
+          # Require both non-empty firmware image types before publication.
+          RECOVERY="$(find release -maxdepth 1 -type f -name '*recovery.itb' -size +0c -print -quit)"
+          SYSUPGRADE="$(find release -maxdepth 1 -type f -name '*sysupgrade.itb' -size +0c -print -quit)"
+          test -n "$RECOVERY"
+          test -n "$SYSUPGRADE"
+          echo "Recovery image: $RECOVERY"
+          echo "Sysupgrade image: $SYSUPGRADE"
+
+          # Generate inventory and SHA-256 checksums for every payload file.
+          (cd release && find . -maxdepth 1 -type f ! -name SHA256SUMS ! -name files.txt -printf '%f\n' | sort > files.txt)
+          (cd release && sha256sum $(cat files.txt) > SHA256SUMS)
+          (cd release && sha256sum -c SHA256SUMS)
+
+          test -s release/firmware-version.txt
+          test -s release/files.txt
+          test -s release/SHA256SUMS
+          grep -q 'recovery.itb' release/files.txt
+          grep -q 'sysupgrade.itb' release/files.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: Nokia-XG-040G-MD-AN7581-UBI
+          path: ponwrt-src/release/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create GitHub Release and publish firmware
+        uses: softprops/action-gh-release@v3
+        with:
+          # A unique tag for every run and rerun prevents release tag collisions.
+          tag_name: nokia-xg-040g-md-ubi-${{ github.run_number }}-${{ github.run_attempt }}
+          name: Nokia XG-040G-MD UBI Firmware - Build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          files: ponwrt-src/release/*
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+          generate_release_notes: false
+          body: |
+            ## Nokia XG-040G-MD UBI Firmware
+
+            Automated build from `pbs05/ponwrt` master.
+
+            - Device profile: `nokia_xg-040g-md-ubi`
+            - Upstream commit: `${{ steps.source.outputs.commit }}`
+            - ImmortalWrt stable reference: `${{ steps.stable.outputs.immortalwrt_tag }}`
+            - OpenWrt stable reference: `${{ steps.stable.outputs.openwrt_tag }}`
+            - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            ### Release assets
+            - Recovery firmware (`*recovery.itb`)
+            - Sysupgrade firmware (`*sysupgrade.itb`)
+            - `firmware-version.txt` and build metadata
+            - `SHA256SUMS` for integrity verification
+            - `files.txt` asset inventory
+
+            Verify downloaded files with:
+
+            `sha256sum -c SHA256SUMS`
+
+ .config
+
+          # Guard the full AN7581 optical-modem/PPPoE dial-up stack inherited
+          # from configs/an7581.config. Do not trim these upstream features.
+          for package in \
+            luci-app-pon \
+            luci-proto-ppp \
+            kmod-airoha-pon-frontend \
+            kmod-airoha-xpon \
+            airoha-ponctl \
+            airoha-pond \
+            ppp \
+            ppp-mod-pppoe \
+            kmod-ppp \
+            kmod-pppoe \
+            kmod-pppox; do
+            if ! grep -q "^CONFIG_PACKAGE_${package}=y$" .config; then
+              echo "Required optical modem / PPPoE package missing: ${package}" >&2
+              exit 1
+            fi
+          done
+
+          # PassWall and PassWall2 stay enabled. Remove Clash-family UI/core
+          # packages only; leave all other upstream packages unchanged.
+          for package in luci-app-openclash luci-app-clash clash mihomo; do
+            if grep -q "^CONFIG_PACKAGE_${package}=y$" .config; then
+              echo "Clash-family package must not be included: ${package}" >&2
+              exit 1
+            fi
+          done
 
           ENABLED_PROFILES="$(grep -E '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_.*=y$' .config | wc -l)"
           test "$ENABLED_PROFILES" -eq 1
